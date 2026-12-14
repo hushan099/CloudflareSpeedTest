@@ -16,6 +16,7 @@
     snapshot: null,
     toastTimer: null,
   };
+  let autoSaveTimer = null;
 
   const $ = (id) => document.getElementById(id);
 
@@ -78,6 +79,7 @@
           selectedSet.add(name);
         }
         btn.classList.toggle('active', selectedSet.has(name));
+        onFiltersChanged();
       });
       container.appendChild(btn);
     }
@@ -95,6 +97,39 @@
     selected.clear();
     renderChips(kind, (state.meta && state.meta[kind === 'country' ? 'countries' : 'regions']) || [], selected);
     applyChipFilter(kind);
+    onFiltersChanged();
+  }
+
+  function getDisplayRows() {
+    const rows = (state.results && state.results.rows) || [];
+    const countries = state.selectedCountries;
+    const regions = state.selectedRegions;
+    if (countries.size === 0 && regions.size === 0) {
+      return rows;
+    }
+    return rows.filter((row) => {
+      if (countries.size > 0 && !countries.has(row.country || '')) {
+        return false;
+      }
+      if (regions.size > 0 && !regions.has(row.region || '')) {
+        return false;
+      }
+      return true;
+    });
+  }
+
+  function onFiltersChanged() {
+    state.page = 1;
+    renderStats();
+    renderTable();
+    scheduleAutoSave();
+  }
+
+  function scheduleAutoSave() {
+    clearTimeout(autoSaveTimer);
+    autoSaveTimer = setTimeout(() => {
+      saveConfig(true).catch(() => {});
+    }, 400);
   }
 
   function applyConfigToForm(cfg) {
@@ -125,6 +160,8 @@
     applyChipFilter('country');
     applyChipFilter('region');
     syncPortInput();
+    renderStats();
+    renderTable();
   }
 
   function collectConfig() {
@@ -167,8 +204,10 @@
         body: JSON.stringify(collectConfig()),
       });
       state.config = resp.config;
-      applyConfigToForm(resp.config);
-      if (!silent) toast('设置已保存', 'success');
+      if (!silent) {
+        applyConfigToForm(resp.config);
+        toast('设置已保存', 'success');
+      }
       schedulePoll(100);
       return resp;
     } catch (err) {
@@ -281,9 +320,13 @@
   }
 
   function renderStats() {
-    const rows = (state.results && state.results.rows) || [];
+    const allRows = (state.results && state.results.rows) || [];
+    const rows = getDisplayRows();
+    const filtering = state.selectedCountries.size > 0 || state.selectedRegions.size > 0;
     const items = [
-      `<span class="stat"><b>${rows.length}</b> 条结果</span>`,
+      filtering
+        ? `<span class="stat"><b>${rows.length} / ${allRows.length}</b> 条结果（已按所选国家/地区过滤）</span>`
+        : `<span class="stat"><b>${allRows.length}</b> 条结果</span>`,
       `<span class="stat"><b>${(state.results && state.results.apiCount) || 0}</b> 条 addressesapi</span>`,
     ];
     if (state.snapshot && state.snapshot.actualPort) {
@@ -302,7 +345,9 @@
   }
 
   function renderTable() {
-    const rows = (state.results && state.results.rows) || [];
+    const allRows = (state.results && state.results.rows) || [];
+    const rows = getDisplayRows();
+    const filtering = state.selectedCountries.size > 0 || state.selectedRegions.size > 0;
     const pages = Math.max(1, Math.ceil(rows.length / state.pageSize));
     if (state.page > pages) state.page = pages;
     if (state.page < 1) state.page = 1;
@@ -310,7 +355,8 @@
     const slice = rows.slice(start, start + state.pageSize);
     const tbody = document.querySelector('#resultTable tbody');
     if (slice.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="11" class="empty-row">暂无测速结果</td></tr>';
+      const message = filtering ? '当前所选国家/地区没有匹配结果；可调整选择后重新测速' : '暂无测速结果';
+      tbody.innerHTML = `<tr><td colspan="11" class="empty-row">${message}</td></tr>`;
     } else {
       tbody.innerHTML = slice.map((r, i) => {
         const loss = Number.isFinite(Number(r.loss_rate)) ? (Number(r.loss_rate) * 100).toFixed(2) + '%' : '-';
@@ -332,8 +378,10 @@
       }).join('');
     }
     $('pageInfo').textContent = rows.length
-      ? `第 ${state.page} / ${pages} 页 · 共 ${rows.length} 条`
-      : '共 0 条';
+      ? (filtering
+        ? `第 ${state.page} / ${pages} 页 · 筛选显示 ${rows.length} / 共 ${allRows.length} 条`
+        : `第 ${state.page} / ${pages} 页 · 共 ${rows.length} 条`)
+      : (filtering ? `筛选显示 0 / 共 ${allRows.length} 条` : '共 0 条');
     $('prevPage').disabled = state.page <= 1;
     $('nextPage').disabled = state.page >= pages;
   }
