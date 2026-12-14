@@ -64,11 +64,11 @@
 
       <div class="divider"></div>
       <div class="section-title">国家与地区过滤</div>
-      <p class="hint">同一维度多选为“或”，国家与地区组合为“且”；不选表示全部。筛选条件会在下次测速时生效，同时会实时过滤下方结果表格。</p>
+      <p class="hint">同一维度多选为“或”，国家与地区条件之间为“且”；某一项不选表示该项不限制（只选国家不选地区 = 不限地区）。筛选条件会在下次测速时生效，同时实时过滤下方结果表格。</p>
 
       <div class="chip-section">
         <div class="chip-head">
-          <span>国家</span>
+          <span>国家（不选 = 不限国家）</span>
           <button type="button" class="btn ghost tiny clear-chips" data-target="country">清空</button>
         </div>
         <input id="countrySearch" type="text" class="chip-search" placeholder="搜索国家..." autocomplete="off">
@@ -77,7 +77,7 @@
 
       <div class="chip-section">
         <div class="chip-head">
-          <span>地区/城市</span>
+          <span>地区/城市（不选 = 不限地区）</span>
           <button type="button" class="btn ghost tiny clear-chips" data-target="region">清空</button>
         </div>
         <input id="regionSearch" type="text" class="chip-search" placeholder="搜索地区..." autocomplete="off">
