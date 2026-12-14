@@ -26,6 +26,7 @@ const (
 	apiFileName    = "addressesapi.txt"
 	configFileName = "panel_config.json"
 	maxLogLines    = 2000
+	watchExitGrace = 8 * time.Second
 )
 
 var supportedPorts = []int{443, 2053, 2083, 2087, 2096, 8443}
@@ -183,6 +184,14 @@ type App struct {
 	lastGit       string
 	gitBusy       bool
 	gitMu         sync.Mutex
+
+	watchMu        sync.Mutex
+	watchers       int
+	hadWatcher     bool
+	watchExitTimer *time.Timer
+	noExit         bool
+	quitCh         chan struct{}
+	quitOnce       sync.Once
 }
 
 func NewApp(dir string) (*App, error) {
@@ -197,7 +206,9 @@ func NewApp(dir string) (*App, error) {
 	if cfstPath == "" {
 		return nil, fmt.Errorf("工作目录中找不到 cfst.exe: %s", dir)
 	}
-	helpOut, _ := exec.Command(cfstPath, "-h").CombinedOutput()
+	helpCmd := exec.Command(cfstPath, "-h")
+	hideChildWindow(helpCmd)
+	helpOut, _ := helpCmd.CombinedOutput()
 	if !strings.Contains(string(helpOut), "-oapi") {
 		return nil, fmt.Errorf("找到的 cfst.exe 不是升级版（缺少 -oapi 参数），请将升级版 cfst.exe 放到工作目录: %s", dir)
 	}
@@ -207,6 +218,7 @@ func NewApp(dir string) (*App, error) {
 		cfstPath: cfstPath,
 		cfg:      defaultConfig(),
 		state:    RunState{Status: "idle"},
+		quitCh:   make(chan struct{}),
 	}
 
 	if data, err := os.ReadFile(filepath.Join(dir, configFileName)); err == nil {
@@ -245,6 +257,7 @@ func (a *App) routes(assets fs.FS) http.Handler {
 	mux.HandleFunc("/api/run", a.handleRun)
 	mux.HandleFunc("/api/stop", a.handleStop)
 	mux.HandleFunc("/api/state", a.handleState)
+	mux.HandleFunc("/api/watch", a.handleWatch)
 	mux.HandleFunc("/api/results", a.handleResults)
 	mux.HandleFunc("/api/file", a.handleFile)
 	mux.HandleFunc("/api/git/push", a.handleGitPush)
@@ -389,6 +402,87 @@ func (a *App) handleState(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, a.snapshot(after))
+}
+
+// handleWatch 为浏览器页面提供 SSE 长连接，用于判断页面是否已关闭。
+func (a *App) handleWatch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		methodNotAllowed(w)
+		return
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeError(w, http.StatusInternalServerError, "当前 HTTP 连接不支持 SSE")
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache, no-transform")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+
+	a.watchConnected()
+	defer a.watchDisconnected()
+
+	if _, err := io.WriteString(w, ": connected\n\n"); err != nil {
+		return
+	}
+	flusher.Flush()
+
+	ticker := time.NewTicker(10 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-a.quitCh:
+			return
+		case <-ticker.C:
+			if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
+		}
+	}
+}
+
+func (a *App) Quit() <-chan struct{} {
+	return a.quitCh
+}
+
+func (a *App) watchConnected() {
+	a.watchMu.Lock()
+	defer a.watchMu.Unlock()
+	a.watchers++
+	a.hadWatcher = true
+	if a.watchExitTimer != nil {
+		a.watchExitTimer.Stop()
+		a.watchExitTimer = nil
+	}
+}
+
+func (a *App) watchDisconnected() {
+	a.watchMu.Lock()
+	defer a.watchMu.Unlock()
+	if a.watchers > 0 {
+		a.watchers--
+	}
+	if a.watchers == 0 && a.hadWatcher && !a.noExit {
+		if a.watchExitTimer != nil {
+			a.watchExitTimer.Stop()
+		}
+		a.watchExitTimer = time.AfterFunc(watchExitGrace, a.maybeWatchExit)
+	}
+}
+
+func (a *App) maybeWatchExit() {
+	a.watchMu.Lock()
+	defer a.watchMu.Unlock()
+	a.watchExitTimer = nil
+	if a.watchers == 0 && a.hadWatcher && !a.noExit {
+		a.quitOnce.Do(func() {
+			close(a.quitCh)
+		})
+	}
 }
 
 func (a *App) handleResults(w http.ResponseWriter, r *http.Request) {

@@ -25,9 +25,11 @@ var panelVersion = "1.0.0"
 func main() {
 	var listen string
 	var noOpen bool
+	var noExit bool
 	var dir string
 	flag.StringVar(&listen, "listen", "127.0.0.1:8787", "面板监听地址")
 	flag.BoolVar(&noOpen, "no-open", false, "启动后不自动打开浏览器")
+	flag.BoolVar(&noExit, "no-exit", false, "不随浏览器页面关闭自动退出")
 	flag.StringVar(&dir, "dir", "", "工作目录（默认与面板程序相同目录）")
 	flag.Parse()
 
@@ -41,22 +43,23 @@ func main() {
 	}
 	workDir, err := filepath.Abs(workDir)
 	if err != nil {
-		log.Fatalf("工作目录无效: %v", err)
+		fatal("工作目录无效: %v", err)
 	}
 
 	app, err := NewApp(workDir)
 	if err != nil {
-		log.Fatalf("初始化面板失败: %v", err)
+		fatal("初始化面板失败: %v", err)
 	}
+	app.noExit = noExit
 
 	sub, err := fs.Sub(assetsFS, "assets")
 	if err != nil {
-		log.Fatal(err)
+		fatal("读取内嵌资源失败: %v", err)
 	}
 
 	ln, actualAddr, err := listenFirstAvailable(listen)
 	if err != nil {
-		log.Fatalf("监听端口失败: %v", err)
+		fatal("监听端口失败: %v", err)
 	}
 	url := "http://" + actualAddr + "/"
 
@@ -68,7 +71,11 @@ func main() {
 	fmt.Println("==========================================")
 
 	if !noOpen {
-		go openBrowser(url)
+		go func() {
+			if err := openBrowser(url); err != nil {
+				showMessage("无法自动打开浏览器", "请手动打开地址：\n"+url+"\n\n错误："+err.Error())
+			}
+		}()
 	}
 
 	srv := &http.Server{
@@ -84,9 +91,22 @@ func main() {
 		_ = srv.Close()
 	}()
 
+	go func() {
+		<-app.Quit()
+		app.Shutdown()
+		_ = srv.Close()
+	}()
+
 	if err := srv.Serve(ln); err != nil && err != http.ErrServerClosed {
-		log.Fatalf("HTTP 服务异常: %v", err)
+		fatal("HTTP 服务异常: %v", err)
 	}
+}
+
+func fatal(format string, args ...any) {
+	message := fmt.Sprintf(format, args...)
+	log.Println(message)
+	showMessage("CFST 面板启动失败", message)
+	os.Exit(1)
 }
 
 // listenFirstAvailable 监听指定地址；若端口被占用，则依次尝试后续端口。
@@ -128,7 +148,7 @@ func displayAddr(host string, ln net.Listener) string {
 	return net.JoinHostPort(h, strconv.Itoa(tcpAddr.Port))
 }
 
-func openBrowser(url string) {
+func openBrowser(url string) error {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":
@@ -138,5 +158,5 @@ func openBrowser(url string) {
 	default:
 		cmd = exec.Command("xdg-open", url)
 	}
-	_ = cmd.Start()
+	return cmd.Start()
 }

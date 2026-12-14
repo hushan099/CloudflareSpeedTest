@@ -499,6 +499,7 @@
   }
 
   async function init() {
+    startWatch();
     try {
       const [meta, config] = await Promise.all([api('/api/meta'), api('/api/config')]);
       state.meta = meta;
@@ -511,6 +512,19 @@
       await pollState();
     } catch (err) {
       toast('面板初始化失败: ' + err.message, 'error');
+    }
+  }
+
+  // SSE 长连接：浏览器页面关闭后，服务端在宽限期后自动退出面板进程。
+  function startWatch() {
+    if (!('EventSource' in window)) return;
+    try {
+      const es = new EventSource('/api/watch');
+      window.addEventListener('pagehide', () => {
+        es.close();
+      }, { once: true });
+    } catch (_) {
+      // 忽略：不影响面板其他功能
     }
   }
 

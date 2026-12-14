@@ -13,10 +13,16 @@
 
 ## 编译
 
-在仓库根目录执行：
+在仓库根目录执行（Windows 版，隐藏命令行窗口）：
 
 ```bat
-go build -trimpath -ldflags "-s -w" -o cfst-panel.exe ./cmd/cfst-panel
+go build -trimpath -ldflags "-s -w -H=windowsgui" -o cfst-panel.exe ./cmd/cfst-panel
+```
+
+Linux / macOS 编译时去掉 `-H=windowsgui`：
+
+```bash
+go build -trimpath -ldflags "-s -w" -o cfst-panel ./cmd/cfst-panel
 ```
 
 ## 使用
@@ -25,12 +31,16 @@ go build -trimpath -ldflags "-s -w" -o cfst-panel.exe ./cmd/cfst-panel
 2. 双击 `cfst-panel.exe`，程序会启动本地服务并自动打开浏览器（默认 http://127.0.0.1:8787/）。
 3. 在面板里设置参数、点击“开始测速”。
 4. 测速完成后在“产物”里可以下载或复制 `result.csv` 和 `addressesapi.txt`。
+5. 关闭所有打开了面板的浏览器标签页后，面板会在约 8 秒后自动退出进程；使用 `-no-exit` 可关闭该行为。
+
+Windows 版面板以 GUI 模式编译，启动时不会显示命令行窗口；调用 `cfst.exe` 和 `git` 时也会自动隐藏子进程窗口。
 
 命令行选项：
 
 ```text
 -listen 127.0.0.1:8787   监听地址，端口被占用时自动尝试后续端口
 -no-open                 启动后不自动打开浏览器
+-no-exit                 不随浏览器页面关闭自动退出
 -dir 目录                指定工作目录（默认是 cfst-panel.exe 所在目录，即 cfst.exe 所在目录）
 ```
 

@@ -52,8 +52,8 @@ cfst.exe -httping -tp 443 -o result.csv -oapi addressesapi.txt
 # 命令行程序
 go build -trimpath -ldflags "-s -w -X main.version=v2.3.5+api" -o cfst.exe .
 
-# Web 控制面板
-go build -trimpath -ldflags "-s -w" -o cfst-panel.exe ./cmd/cfst-panel
+# Web 控制面板（Windows，无命令行窗口）
+go build -trimpath -ldflags "-s -w -H=windowsgui" -o cfst-panel.exe ./cmd/cfst-panel
 
 # 运行测试
 go test ./...
@@ -196,12 +196,14 @@ JSON 示例：
 - 定时自动测速（间隔分钟）
 - Git 上传：把 `addressesapi.txt` 复制到指定本地仓库，执行 `git add` / `commit` / `push`
 - 测速成功后自动上传到 Git
+- 启动时不显示命令行窗口；关闭所有面板浏览器标签页后约 8 秒自动退出进程（`-no-exit` 可关闭该行为）
 
 启动参数：
 
 ```text
 -listen 127.0.0.1:8787   监听地址，端口被占用时自动尝试后续端口
 -no-open                 启动后不自动打开浏览器
+-no-exit                 不随浏览器页面关闭自动退出
 -dir 目录                指定工作目录（默认是 cfst-panel.exe 所在目录）
 ```
 

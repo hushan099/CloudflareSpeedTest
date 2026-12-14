@@ -166,6 +166,7 @@ func (a *App) startRun(cfg Config) (int64, error) {
 
 	cmd := exec.Command(a.cfstPath, args...)
 	cmd.Dir = a.dir
+	hideChildWindow(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		a.state.Running = false
@@ -462,6 +463,7 @@ func runGit(dir string, args ...string) (string, error) {
 	cmdArgs := append([]string{"-C", dir}, args...)
 	cmd := exec.CommandContext(ctx, "git", cmdArgs...)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	hideChildWindow(cmd)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
