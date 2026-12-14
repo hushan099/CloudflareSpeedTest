@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -460,12 +461,170 @@ func copyFile(src, dst string) error {
 func runGit(dir string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
-	cmdArgs := append([]string{"-C", dir}, args...)
+	cmdArgs := append([]string{"-C", dir, "-c", "http.schannelCheckRevoke=false"}, args...)
 	cmd := exec.CommandContext(ctx, "git", cmdArgs...)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	hideChildWindow(cmd)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
+}
+
+func runGitClone(remote, dest string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "-c", "http.schannelCheckRevoke=false", "clone", remote, dest)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	hideChildWindow(cmd)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func isRemoteGitURL(value string) bool {
+	value = strings.ToLower(strings.TrimSpace(value))
+	for _, prefix := range []string{"http://", "https://", "ssh://", "git://", "file://", "git@"} {
+		if strings.HasPrefix(value, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func splitRepoPath(path string) []string {
+	path = strings.ReplaceAll(path, "\\", "/")
+	parts := make([]string, 0)
+	for _, part := range strings.Split(path, "/") {
+		if part != "" && part != "." {
+			parts = append(parts, part)
+		}
+	}
+	return parts
+}
+
+// parseGitRemote 从常见 Git 地址中解析 host / owner / repo。
+func parseGitRemote(raw string) (host, owner, repo string) {
+	value := strings.TrimSpace(raw)
+	if i := strings.IndexAny(value, "?#"); i >= 0 {
+		value = value[:i]
+	}
+	value = strings.TrimRight(value, "/")
+	value = strings.TrimSuffix(value, ".git")
+
+	if !strings.Contains(value, "://") && strings.Contains(value, ":") {
+		if i := strings.IndexByte(value, ':'); i >= 0 {
+			hostPart := value[:i]
+			pathPart := value[i+1:]
+			if at := strings.LastIndex(hostPart, "@"); at >= 0 {
+				hostPart = hostPart[at+1:]
+			}
+			parts := splitRepoPath(pathPart)
+			if len(parts) >= 2 {
+				owner, repo = parts[len(parts)-2], parts[len(parts)-1]
+			} else if len(parts) == 1 {
+				repo = parts[0]
+			}
+			return hostPart, owner, repo
+		}
+	}
+	if strings.Contains(value, "://") {
+		if parsed, err := url.Parse(value); err == nil {
+			host = parsed.Hostname()
+			parts := splitRepoPath(parsed.Path)
+			if len(parts) >= 2 {
+				owner, repo = parts[len(parts)-2], parts[len(parts)-1]
+			} else if len(parts) == 1 {
+				repo = parts[0]
+			}
+		}
+	}
+	return host, owner, repo
+}
+
+func sanitizeRepoSegment(value string) string {
+	replacer := strings.NewReplacer(
+		":", "_", "/", "_", "\\", "_", "*", "_", "?", "_",
+		"\"", "_", "<", "_", ">", "_", "|", "_", " ", "_",
+	)
+	value = strings.Trim(replacer.Replace(value), "._ ")
+	if value == "" {
+		return "repo"
+	}
+	return value
+}
+
+func repoSlugFromURL(raw string) string {
+	_, owner, repo := parseGitRemote(raw)
+	if owner != "" && repo != "" {
+		return sanitizeRepoSegment(owner + "-" + repo)
+	}
+	if repo != "" {
+		return sanitizeRepoSegment(repo)
+	}
+	return "repo"
+}
+
+func defaultIdentityFromRemote(raw string) (name, email string) {
+	host, owner, _ := parseGitRemote(raw)
+	if owner == "" {
+		return "", ""
+	}
+	name = owner
+	if strings.EqualFold(host, "github.com") {
+		email = owner + "@users.noreply.github.com"
+	} else {
+		email = owner + "@localhost"
+	}
+	return name, email
+}
+
+func (a *App) ensureGitIdentity(repo, fallbackName, fallbackEmail string) error {
+	name, err := runGit(repo, "config", "user.name")
+	if err != nil {
+		name = ""
+	}
+	email, err := runGit(repo, "config", "user.email")
+	if err != nil {
+		email = ""
+	}
+	name = strings.TrimSpace(name)
+	email = strings.TrimSpace(email)
+	if name != "" && email != "" {
+		return nil
+	}
+
+	if fallbackName == "" || fallbackEmail == "" {
+		if remoteOut, remoteErr := runGit(repo, "remote", "get-url", "origin"); remoteErr == nil {
+			derivedName, derivedEmail := defaultIdentityFromRemote(strings.TrimSpace(remoteOut))
+			if fallbackName == "" {
+				fallbackName = derivedName
+			}
+			if fallbackEmail == "" {
+				fallbackEmail = derivedEmail
+			}
+		}
+	}
+	if fallbackName == "" {
+		fallbackName = "cfst-panel"
+	}
+	if fallbackEmail == "" {
+		fallbackEmail = "cfst-panel@localhost"
+	}
+
+	if name == "" {
+		out, err := runGit(repo, "config", "user.name", fallbackName)
+		if err != nil {
+			return fmt.Errorf("设置 Git user.name 失败: %v %s", err, strings.TrimSpace(out))
+		}
+		name = fallbackName
+	}
+	if email == "" {
+		out, err := runGit(repo, "config", "user.email", fallbackEmail)
+		if err != nil {
+			return fmt.Errorf("设置 Git user.email 失败: %v %s", err, strings.TrimSpace(out))
+		}
+		email = fallbackEmail
+	}
+	a.appendLog(fmt.Sprintf("[Git] 未检测到 Git 提交身份，已自动设置本地仓库身份: %s <%s>", name, email))
+	return nil
 }
 
 // pushGit 把 addressesapi.txt 复制到目标 Git 仓库并提交、推送。
@@ -481,24 +640,58 @@ func (a *App) pushGit(cfg Config) (string, error) {
 		return "", err
 	}
 
-	repo := strings.TrimSpace(cfg.GitRepo)
-	if repo == "" {
-		return fail(errors.New("未设置 Git 仓库目录"))
+	repoInput := strings.TrimSpace(cfg.GitRepo)
+	if repoInput == "" {
+		return fail(errors.New("未设置 Git 仓库地址或本地目录"))
 	}
-	if !filepath.IsAbs(repo) {
-		repo = filepath.Join(a.dir, repo)
-	}
-	repo, err := filepath.Abs(repo)
-	if err != nil {
-		return fail(err)
-	}
-	info, err := os.Stat(repo)
-	if err != nil || !info.IsDir() {
-		return fail(fmt.Errorf("Git 仓库目录不存在: %s", repo))
+
+	var repo string
+	var identityName, identityEmail string
+	if isRemoteGitURL(repoInput) {
+		// 远程地址：自动克隆到工作目录下的 .repos 中，后续直接复用
+		identityName, identityEmail = defaultIdentityFromRemote(repoInput)
+		cloneDir, err := filepath.Abs(filepath.Join(a.dir, ".repos", repoSlugFromURL(repoInput)))
+		if err != nil {
+			return fail(err)
+		}
+		if info, statErr := os.Stat(cloneDir); statErr != nil {
+			if !os.IsNotExist(statErr) {
+				return fail(statErr)
+			}
+			if err := os.MkdirAll(filepath.Dir(cloneDir), 0755); err != nil {
+				return fail(err)
+			}
+			a.appendLog("[Git] 首次使用，正在克隆仓库: " + repoInput)
+			cloneOut, cloneErr := runGitClone(repoInput, cloneDir)
+			if cloneErr != nil {
+				_ = os.RemoveAll(cloneDir)
+				return fail(fmt.Errorf("git clone 失败: %v %s", cloneErr, strings.TrimSpace(cloneOut)))
+			}
+			a.appendLogText("[Git] ", cloneOut)
+		} else if !info.IsDir() {
+			return fail(fmt.Errorf("本地克隆路径不是目录: %s", cloneDir))
+		}
+		repo = cloneDir
+	} else {
+		if !filepath.IsAbs(repoInput) {
+			repoInput = filepath.Join(a.dir, repoInput)
+		}
+		absRepo, err := filepath.Abs(repoInput)
+		if err != nil {
+			return fail(err)
+		}
+		info, err := os.Stat(absRepo)
+		if err != nil || !info.IsDir() {
+			return fail(fmt.Errorf("Git 仓库目录不存在: %s", absRepo))
+		}
+		repo = absRepo
 	}
 	checkOut, err := runGit(repo, "rev-parse", "--is-inside-work-tree")
 	if err != nil || strings.TrimSpace(checkOut) != "true" {
 		return fail(fmt.Errorf("不是有效的 Git 工作区: %s %s", repo, strings.TrimSpace(checkOut)))
+	}
+	if err := a.ensureGitIdentity(repo, identityName, identityEmail); err != nil {
+		return fail(err)
 	}
 
 	src := filepath.Join(a.dir, apiFileName)

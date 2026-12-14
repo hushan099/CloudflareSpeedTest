@@ -189,8 +189,8 @@
         <label class="checkbox-inline full">
           <input id="gitAutoPush" type="checkbox"> 测速成功后自动上传
         </label>
-        <label class="full">Git 仓库目录
-          <input id="gitRepo" type="text" placeholder="例如 C:\Users\...\WorkerVless2sub" spellcheck="false">
+        <label class="full">Git 仓库地址 / 本地目录
+          <input id="gitRepo" type="text" placeholder="例如 https://github.com/用户/仓库.git 或本地仓库路径" spellcheck="false">
         </label>
         <label>仓库内目标文件
           <input id="gitFile" type="text" placeholder="addressesapi.txt">
@@ -199,6 +199,7 @@
           <input id="gitMessage" type="text" placeholder="update addressesapi">
         </label>
       </div>
+      <p class="hint">可以填写远程 Git 地址（首次使用自动克隆到同目录 .repos 下），也可以填写本机已克隆的仓库目录。</p>
       <div class="actions">
         <button id="gitPushBtn" class="btn" type="button">立即上传到 Git</button>
         <span id="gitStatus" class="muted small"></span>

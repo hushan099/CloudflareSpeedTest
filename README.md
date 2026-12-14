@@ -194,7 +194,7 @@ JSON 示例：
 - 结果表格分页展示：IP、延迟、丢包率、速度、地区码、国家、地区、别名
 - 预览 / 复制 / 下载 `result.csv` 和 `addressesapi.txt`
 - 定时自动测速（间隔分钟）
-- Git 上传：把 `addressesapi.txt` 复制到指定本地仓库，执行 `git add` / `commit` / `push`
+- Git 上传：把 `addressesapi.txt` 复制到 Git 仓库并执行 `git add` / `commit` / `push`；可填写远程仓库地址（首次自动克隆到 `.repos`）或本地仓库目录
 - 测速成功后自动上传到 Git
 - 启动时不显示命令行窗口；关闭所有面板浏览器标签页后约 8 秒自动退出进程（`-no-exit` 可关闭该行为）
 

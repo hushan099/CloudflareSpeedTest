@@ -115,3 +115,55 @@ func TestParseResultCSV(t *testing.T) {
 		t.Fatalf("第二行字段不正确: %+v", rows[1])
 	}
 }
+
+func TestGitRemoteParsing(t *testing.T) {
+	cases := []struct {
+		raw        string
+		host       string
+		owner      string
+		repo       string
+		slug       string
+		remote     bool
+		expectMail string
+	}{
+		{
+			"https://github.com/hushan099/WorkerVless2sub.git",
+			"github.com", "hushan099", "WorkerVless2sub", "hushan099-WorkerVless2sub", true,
+			"hushan099@users.noreply.github.com",
+		},
+		{
+			"git@github.com:hushan099/WorkerVless2sub.git",
+			"github.com", "hushan099", "WorkerVless2sub", "hushan099-WorkerVless2sub", true,
+			"hushan099@users.noreply.github.com",
+		},
+		{
+			"https://gitee.com/demo/cfst-list",
+			"gitee.com", "demo", "cfst-list", "demo-cfst-list", true,
+			"demo@localhost",
+		},
+		{
+			"file:///C:/Users/test/remote.git",
+			"", "test", "remote", "test-remote", true,
+			"test@localhost",
+		},
+	}
+	for _, c := range cases {
+		host, owner, repo := parseGitRemote(c.raw)
+		if host != c.host || owner != c.owner || repo != c.repo {
+			t.Fatalf("parseGitRemote(%q) = %q,%q,%q，期望 %q,%q,%q", c.raw, host, owner, repo, c.host, c.owner, c.repo)
+		}
+		if slug := repoSlugFromURL(c.raw); slug != c.slug {
+			t.Fatalf("repoSlugFromURL(%q) = %q，期望 %q", c.raw, slug, c.slug)
+		}
+		if got := isRemoteGitURL(c.raw); got != c.remote {
+			t.Fatalf("isRemoteGitURL(%q) = %v，期望 %v", c.raw, got, c.remote)
+		}
+		_, email := defaultIdentityFromRemote(c.raw)
+		if email != c.expectMail {
+			t.Fatalf("defaultIdentityFromRemote(%q) email = %q，期望 %q", c.raw, email, c.expectMail)
+		}
+	}
+	if isRemoteGitURL(`C:\Users\test\repo`) {
+		t.Fatal("本地 Windows 路径不应被识别为远程地址")
+	}
+}

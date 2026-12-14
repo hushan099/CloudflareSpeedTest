@@ -48,7 +48,10 @@ Windows 版面板以 GUI 模式编译，启动时不会显示命令行窗口；�
 
 ## Git 自动上传
 
-“Git 仓库目录”填写**本机上已经克隆好的 Git 仓库目录**（不是 GitHub URL），例如：
+“Git 仓库地址 / 本地目录”支持两种写法：
+
+- **远程地址**：例如 `https://github.com/用户/仓库.git` 或 `git@github.com:用户/仓库.git`。首次使用时面板会自动克隆到工作目录的 `.repos` 文件夹，后续复用该克隆。
+- **本地目录**：本机已经克隆好的 Git 仓库目录，例如：
 
 ```text
 C:\Users\你的用户名\WorkerVless2sub
@@ -61,7 +64,7 @@ C:\Users\你的用户名\WorkerVless2sub
 3. 有变更时执行 `git commit -m "<提交信息>"`；
 4. 执行 `git push`。
 
-需要提前在该仓库里配置好 Git 用户名、邮箱和推送凭据（可以先在终端手动 `git push` 成功一次）。
+需要提前准备好推送凭据（可以先在终端手动 `git push` 成功一次）。如果仓库里没有配置 Git 提交用户名/邮箱，面板会尝试从远程地址推导一个本地身份（GitHub 地址会使用 `用户名@users.noreply.github.com`），也可以手动在该仓库里配置 `user.name` / `user.email`。
 
 ## 定时任务
 
