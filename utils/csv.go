@@ -86,6 +86,11 @@ func ExportCsv(data []CloudflareIPData) {
 		return
 	}
 	defer fp.Close()
+	// 写入 UTF-8 BOM，避免在中文 Windows 上用 Excel 打开时中文表头乱码
+	if _, err := fp.Write([]byte{0xEF, 0xBB, 0xBF}); err != nil {
+		log.Printf("写入文件[%s]失败：%v", Output, err)
+		return
+	}
 	w := csv.NewWriter(fp) //创建一个新的写入文件流
 	_ = w.Write([]string{"IP 地址", "已发送", "已接收", "丢包率", "平均延迟", "下载速度(MB/s)", "地区码"})
 	_ = w.WriteAll(convertToString(data))
@@ -112,8 +117,10 @@ func (s PingDelaySet) FilterDelay() (data PingDelaySet) {
 		return s
 	}
 	for _, v := range s {
-		if v.Delay > InputMaxDelay { // 平均延迟上限，延迟大于条件最大值时，后面的数据都不满足条件，直接跳出循环
-			break
+		if v.Delay > InputMaxDelay { // 平均延迟上限，延迟大于条件最大值时跳过
+			// 注意：结果按“丢包率优先、同丢包率内按延迟”排序，不能 break，
+			// 否则会误删后续丢包率分组中延迟满足条件的 IP。
+			continue
 		}
 		if v.Delay < InputMinDelay { // 平均延迟下限，延迟小于条件最小值时，不满足条件，跳过
 			continue
@@ -158,7 +165,15 @@ func (s DownloadSpeedSet) Len() int {
 	return len(s)
 }
 func (s DownloadSpeedSet) Less(i, j int) bool {
-	return s[i].DownloadSpeed > s[j].DownloadSpeed
+	if s[i].DownloadSpeed != s[j].DownloadSpeed {
+		return s[i].DownloadSpeed > s[j].DownloadSpeed
+	}
+	// 下载速度相同（尤其是未做下载测速的 IP）时，按丢包率、延迟排序，结果更稳定
+	iRate, jRate := s[i].getLossRate(), s[j].getLossRate()
+	if iRate != jRate {
+		return iRate < jRate
+	}
+	return s[i].Delay < s[j].Delay
 }
 func (s DownloadSpeedSet) Swap(i, j int) {
 	s[i], s[j] = s[j], s[i]
@@ -190,6 +205,16 @@ func (s DownloadSpeedSet) Print() {
 		fmt.Printf(dataFormat, dateString[i][0], dateString[i][1], dateString[i][2], dateString[i][3], dateString[i][4], dateString[i][5], dateString[i][6])
 	}
 	if !noOutput() {
-		fmt.Printf("\n完整测速结果已写入 %v 文件，可使用记事本/表格软件查看。\n", Output)
+		switch NormalizeFormat(Format) {
+		case FormatAPI:
+			fmt.Printf("\n完整测速结果已写入 %v 文件（addressesapi 格式）。\n", Output)
+		case FormatJSON, FormatIP:
+			fmt.Printf("\n完整测速结果已写入 %v 文件。\n", Output)
+		default:
+			fmt.Printf("\n完整测速结果已写入 %v 文件，可使用记事本/表格软件查看。\n", Output)
+		}
+	}
+	if apiOutputEnabled() && APIOutput != Output {
+		fmt.Printf("addressesapi 格式结果已写入 %v 文件。\n", APIOutput)
 	}
 }

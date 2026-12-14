@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/XIU2/CloudflareSpeedTest/task"
@@ -62,6 +63,17 @@ https://github.com/XIU2/CloudflareSpeedTest
         指定IP段数据；直接通过参数指定要测速的 IP 段数据，英文逗号分隔；(默认 空)
     -o result.csv
         写入结果文件；如路径含有空格请加上引号；值为空时不写入文件 [-o ""]；(默认 result.csv)
+        未显式指定 -o 时，默认文件名会随 -fmt 变化
+    -fmt csv
+        结果文件格式：csv / json / ip / api；(默认 csv)
+        api 格式每行输出：IP:端口#国家-城市（可直接用于 WorkerVless2sub 的 addressesapi.txt）
+    -oapi addressesapi.txt
+        额外输出 addressesapi 格式文件；端口使用 -tp 指定值；(默认 不输出)
+        例：-o result.csv -oapi addressesapi.txt 可一次同时生成两种文件
+    -max 0
+        最终结果最多保留 N 条；0 不限制；(默认 0)
+    -rmax 0
+        每个地区最多保留 N 条；0 不限制；可与 -max 搭配控制结果规模；(默认 0)
 
     -dd
         禁用下载测速；禁用后测速结果会按延迟排序 (默认按下载速度排序)；(默认 启用)
@@ -98,6 +110,10 @@ https://github.com/XIU2/CloudflareSpeedTest
 	flag.StringVar(&task.IPFile, "f", "ip.txt", "IP段数据文件")
 	flag.StringVar(&task.IPText, "ip", "", "指定IP段数据")
 	flag.StringVar(&utils.Output, "o", "result.csv", "输出结果文件")
+	flag.StringVar(&utils.Format, "fmt", "csv", "结果文件格式（csv/json/ip/api）")
+	flag.StringVar(&utils.APIOutput, "oapi", "", "额外输出 addressesapi 格式文件")
+	flag.IntVar(&utils.MaxOutput, "max", 0, "最终结果最多保留条数")
+	flag.IntVar(&utils.MaxPerColo, "rmax", 0, "每个地区最多保留条数")
 
 	flag.BoolVar(&task.Disable, "dd", false, "禁用下载测速")
 	flag.BoolVar(&task.TestAll, "allip", false, "测速全部 IP")
@@ -107,6 +123,20 @@ https://github.com/XIU2/CloudflareSpeedTest
 	flag.BoolVar(&printVersion, "v", false, "打印程序版本")
 	flag.Usage = func() { fmt.Print(help) }
 	flag.Parse()
+
+	outputExplicit := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "o" {
+			outputExplicit = true
+		}
+	})
+	if !utils.IsSupportedFormat(utils.Format) {
+		utils.Yellow.Printf("[提示] 未知的结果文件格式 [%s]，已回退为 csv\n", utils.Format)
+	}
+	utils.Format = utils.NormalizeFormat(utils.Format)
+	if !outputExplicit {
+		utils.Output = utils.DefaultOutputName(utils.Format)
+	}
 
 	if task.MinSpeed > 0 && time.Duration(maxDelay)*time.Millisecond == utils.InputMaxDelay {
 		utils.Yellow.Println("[提示] 在使用 [-sl] 参数时，建议搭配 [-tl] 参数，以避免因凑不够 [-dn] 数量而一直测速...")
@@ -139,9 +169,11 @@ func main() {
 	pingData := task.NewPing().Run().FilterDelay().FilterLossRate()
 	// 开始下载测速
 	speedData := task.TestDownloadSpeed(pingData)
-	utils.ExportCsv(speedData) // 输出文件
-	speedData.Print()          // 打印结果
-	endPrint()                 // 根据情况选择退出方式（针对 Windows）
+	utils.APIPort = task.TCPPort
+	speedData = utils.LimitData(speedData, utils.MaxOutput, utils.MaxPerColo)
+	utils.Export(speedData) // 输出文件（csv/json/ip/api，可额外输出 addressesapi）
+	speedData.Print()       // 打印结果
+	endPrint()              // 根据情况选择退出方式（针对 Windows）
 }
 
 // 根据情况选择退出方式（针对 Windows）
@@ -170,7 +202,12 @@ func checkUpdate() {
 	}
 	// 关闭资源流
 	defer res.Body.Close()
-	if string(body) != version {
-		versionNew = string(body)
+	remoteVersion := strings.TrimSpace(string(body))
+	baseVersion := version
+	if i := strings.IndexByte(baseVersion, '+'); i >= 0 {
+		baseVersion = baseVersion[:i]
+	}
+	if remoteVersion != baseVersion {
+		versionNew = remoteVersion
 	}
 }
