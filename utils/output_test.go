@@ -81,7 +81,8 @@ func TestExportJSON(t *testing.T) {
 	}
 	r := records[0]
 	if r.IP != "1.1.1.1" || r.LossRate != 0 || r.LatencyMS != 12.35 ||
-		r.DownloadSpeedMBps != 1.5 || r.Colo != "HKG" || r.ColoName != "中国-香港" {
+		r.DownloadSpeedMBps != 1.5 || r.Colo != "HKG" || r.ColoName != "中国-香港" ||
+		r.Country != "中国" || r.Region != "香港" {
 		t.Fatalf("JSON 字段不正确: %+v", r)
 	}
 }
@@ -140,7 +141,7 @@ func TestLimitData(t *testing.T) {
 		newTestCFData("1.1.1.6", 4, 4, 60*time.Millisecond, 0, ""),
 	}
 
-	got := LimitData(data, 4, 2)
+	got := LimitData(data, 4, 0, 2)
 	want := []string{"1.1.1.1", "1.1.1.2", "1.1.1.4", "1.1.1.5"}
 	if len(got) != len(want) {
 		t.Fatalf("LimitData() 条数 = %d，期望 %d", len(got), len(want))
@@ -151,14 +152,26 @@ func TestLimitData(t *testing.T) {
 		}
 	}
 
-	onePerColo := LimitData(data, 0, 1)
+	onePerColo := LimitData(data, 0, 0, 1)
 	if len(onePerColo) != 3 {
 		t.Fatalf("每个地区 1 条时应保留 3 条，实际 %d 条", len(onePerColo))
 	}
 
-	firstThree := LimitData(data, 3, 0)
+	firstThree := LimitData(data, 3, 0, 0)
 	if len(firstThree) != 3 || firstThree[2].IP.String() != "1.1.1.3" {
 		t.Fatalf("总量限制结果不正确: %v", firstThree)
+	}
+
+	countryData := []CloudflareIPData{
+		newTestCFData("2.2.2.1", 4, 4, 10*time.Millisecond, 5, "LAX"),
+		newTestCFData("2.2.2.2", 4, 4, 20*time.Millisecond, 4, "SJC"),
+		newTestCFData("2.2.2.3", 4, 4, 30*time.Millisecond, 3, "LAX"),
+		newTestCFData("2.2.2.4", 4, 4, 40*time.Millisecond, 2, "HKG"),
+	}
+	onePerCountry := LimitData(countryData, 0, 1, 0)
+	if len(onePerCountry) != 2 || onePerCountry[0].IP.String() != "2.2.2.1" ||
+		onePerCountry[1].IP.String() != "2.2.2.4" {
+		t.Fatalf("每个国家 1 条的结果不正确: %v", onePerCountry)
 	}
 }
 

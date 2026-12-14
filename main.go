@@ -18,6 +18,9 @@ var (
 	version, versionNew string
 )
 
+// 测速后按国家/地区过滤的列表（由 -country / -region 解析而来）
+var countryFilterList, regionFilterList []string
+
 func init() {
 	var printVersion bool
 	var help = `
@@ -73,7 +76,15 @@ https://github.com/XIU2/CloudflareSpeedTest
     -max 0
         最终结果最多保留 N 条；0 不限制；(默认 0)
     -rmax 0
-        每个地区最多保留 N 条；0 不限制；可与 -max 搭配控制结果规模；(默认 0)
+        每个地区（国家-城市别名）最多保留 N 条；0 不限制；(默认 0)
+    -cmax 0
+        每个国家最多保留 N 条；0 不限制；(默认 0)
+    -country 美国,日本
+        只保留指定国家的 IP，英文逗号分隔；支持中文国家名或国家代码（如 US、JP）；(默认 全部国家)
+    -region 香港,洛杉矶
+        只保留指定地区的 IP，英文逗号分隔；支持中文地区名或地区码（如 HKG、LAX）；(默认 全部地区)
+        注意：-country / -region 是测速后的输出过滤；TCPing 模式下未下载测速的 IP 地区码为空，会被过滤掉
+        如需在 HTTPing 测速阶段就按地区码过滤，仍可使用 -cfcolo 参数
 
     -dd
         禁用下载测速；禁用后测速结果会按延迟排序 (默认按下载速度排序)；(默认 启用)
@@ -90,6 +101,7 @@ https://github.com/XIU2/CloudflareSpeedTest
 `
 	var minDelay, maxDelay, downloadTime int
 	var maxLossRate float64
+	var countryFilter, regionFilter string
 	flag.IntVar(&task.Routines, "n", 200, "延迟测速线程")
 	flag.IntVar(&task.PingTimes, "t", 4, "延迟测速次数")
 	flag.IntVar(&task.TestCount, "dn", 10, "下载测速数量")
@@ -113,7 +125,10 @@ https://github.com/XIU2/CloudflareSpeedTest
 	flag.StringVar(&utils.Format, "fmt", "csv", "结果文件格式（csv/json/ip/api）")
 	flag.StringVar(&utils.APIOutput, "oapi", "", "额外输出 addressesapi 格式文件")
 	flag.IntVar(&utils.MaxOutput, "max", 0, "最终结果最多保留条数")
-	flag.IntVar(&utils.MaxPerColo, "rmax", 0, "每个地区最多保留条数")
+	flag.IntVar(&utils.MaxPerRegion, "rmax", 0, "每个地区最多保留条数")
+	flag.IntVar(&utils.MaxPerCountry, "cmax", 0, "每个国家最多保留条数")
+	flag.StringVar(&countryFilter, "country", "", "只保留指定国家（中文名或国家代码，英文逗号分隔）")
+	flag.StringVar(&regionFilter, "region", "", "只保留指定地区（中文地区名或地区码，英文逗号分隔）")
 
 	flag.BoolVar(&task.Disable, "dd", false, "禁用下载测速")
 	flag.BoolVar(&task.TestAll, "allip", false, "测速全部 IP")
@@ -137,6 +152,8 @@ https://github.com/XIU2/CloudflareSpeedTest
 	if !outputExplicit {
 		utils.Output = utils.DefaultOutputName(utils.Format)
 	}
+	countryFilterList = utils.ParseList(countryFilter)
+	regionFilterList = utils.ParseList(regionFilter)
 
 	if task.MinSpeed > 0 && time.Duration(maxDelay)*time.Millisecond == utils.InputMaxDelay {
 		utils.Yellow.Println("[提示] 在使用 [-sl] 参数时，建议搭配 [-tl] 参数，以避免因凑不够 [-dn] 数量而一直测速...")
@@ -170,7 +187,8 @@ func main() {
 	// 开始下载测速
 	speedData := task.TestDownloadSpeed(pingData)
 	utils.APIPort = task.TCPPort
-	speedData = utils.LimitData(speedData, utils.MaxOutput, utils.MaxPerColo)
+	speedData = utils.FilterData(speedData, countryFilterList, regionFilterList)
+	speedData = utils.LimitData(speedData, utils.MaxOutput, utils.MaxPerCountry, utils.MaxPerRegion)
 	utils.Export(speedData) // 输出文件（csv/json/ip/api，可额外输出 addressesapi）
 	speedData.Print()       // 打印结果
 	endPrint()              // 根据情况选择退出方式（针对 Windows）

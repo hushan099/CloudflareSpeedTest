@@ -251,3 +251,38 @@ func ColoName(colo string) string {
 	}
 	return code
 }
+
+// countryCodes 保存“国家名 -> 二字国家代码”的映射，例如 美国 -> [US]。
+// 仅使用值为纯国家名的二字码条目，带“-”的条目（如 HK -> 中国-香港）视为地区。
+var countryCodes = map[string][]string{}
+
+func init() {
+	for code, name := range coloNames {
+		if len(code) != 2 || strings.Contains(name, "-") {
+			continue
+		}
+		countryCodes[name] = append(countryCodes[name], code)
+	}
+}
+
+// ColoParts 把地区码拆分为国家、地区（城市）和完整别名。
+// 例如 HKG -> 中国 / 香港 / 中国-香港；US -> 美国 / "" / 美国。
+func ColoParts(colo string) (country, region, alias string) {
+	alias = ColoName(colo)
+	if i := strings.Index(alias, "-"); i >= 0 {
+		return alias[:i], alias[i+1:], alias
+	}
+	return alias, "", alias
+}
+
+// ColoCountry 返回地区码对应的国家名。
+func ColoCountry(colo string) string {
+	country, _, _ := ColoParts(colo)
+	return country
+}
+
+// ColoRegion 返回地区码对应的地区（城市）名。
+func ColoRegion(colo string) string {
+	_, region, _ := ColoParts(colo)
+	return region
+}

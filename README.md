@@ -151,10 +151,19 @@ IP 地址,已发送,已接收,丢包率,平均延迟,下载速度(MB/s),地区�
 - `-fmt csv|json|ip|api`：选择结果文件格式。`api` 每行输出 `IP:端口#国家-城市`（如 `172.66.204.3:443#中国-香港`），可直接作为 WorkerVless2sub 的 `addressesapi.txt` 使用。
 - `-oapi addressesapi.txt`：在保留原 `-o result.csv` 的同时，额外输出 addressesapi 格式文件；端口取 `-tp` 的值。
 - `-max N`：最终结果最多保留 N 条。
-- `-rmax N`：每个地区最多保留 N 条，适合控制订阅/节点列表规模。
+- `-rmax N`：每个地区（国家-城市别名）最多保留 N 条，适合控制订阅/节点列表规模。
+- `-cmax N`：每个国家最多保留 N 条。
+- `-country 美国,日本`：只保留指定国家的 IP，支持中文国家名或国家代码（如 `US,JP`）。
+- `-region 香港,洛杉矶`：只保留指定地区的 IP，支持中文地区名或地区码（如 `HKG,LAX`）。
 - CSV 输出自动带 UTF-8 BOM，Excel 打开中文表头不再乱码。
 - 修复 `-tl` 平均延迟上限在跨丢包率分组时误删 IP 的问题。
 - 下载速度相同时按丢包率、延迟排序，未做下载测速的 IP 顺序更稳定。
+
+过滤与限额示例：
+
+```bat
+cfst.exe -httping -tp 443 -country 美国,日本 -region 洛杉矶,东京 -max 100 -rmax 10 -cmax 50 -o result.csv -oapi addressesapi.txt
+```
 
 ****
 ## \# 进阶使用
@@ -225,7 +234,15 @@ https://github.com/XIU2/CloudflareSpeedTest
     -max 0
         最终结果最多保留 N 条；0 不限制；(默认 0)
     -rmax 0
-        每个地区最多保留 N 条；0 不限制；可与 -max 搭配控制结果规模；(默认 0)
+        每个地区（国家-城市别名）最多保留 N 条；0 不限制；(默认 0)
+    -cmax 0
+        每个国家最多保留 N 条；0 不限制；(默认 0)
+    -country 美国,日本
+        只保留指定国家的 IP，英文逗号分隔；支持中文国家名或国家代码（如 US、JP）；(默认 全部国家)
+    -region 香港,洛杉矶
+        只保留指定地区的 IP，英文逗号分隔；支持中文地区名或地区码（如 HKG、LAX）；(默认 全部地区)
+        注意：-country / -region 是测速后的输出过滤；TCPing 模式下未下载测速的 IP 地区码为空，会被过滤掉
+        如需在 HTTPing 测速阶段就按地区码过滤，仍可使用 -cfcolo 参数
 
     -dd
         禁用下载测速；禁用后测速结果会按延迟排序 (默认按下载速度排序)；(默认 启用)

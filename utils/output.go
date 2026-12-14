@@ -25,8 +25,10 @@ var (
 	APIPort = 443
 	// MaxOutput 最终结果最多保留条数；0 不限制
 	MaxOutput = 0
-	// MaxPerColo 每个地区最多保留条数；0 不限制
-	MaxPerColo = 0
+	// MaxPerCountry 每个国家最多保留条数；0 不限制
+	MaxPerCountry = 0
+	// MaxPerRegion 每个地区（国家-城市别名）最多保留条数；0 不限制
+	MaxPerRegion = 0
 )
 
 // NormalizeFormat 将格式名规范化为小写；未知格式回退到 csv。
@@ -109,6 +111,8 @@ type jsonRecord struct {
 	DownloadSpeedMBps float64 `json:"download_speed_mbps"`
 	Colo              string  `json:"colo"`
 	ColoName          string  `json:"colo_name"`
+	Country           string  `json:"country"`
+	Region            string  `json:"region"`
 }
 
 func round2(v float64) float64 {
@@ -122,6 +126,7 @@ func exportJSON(data []CloudflareIPData, path string) {
 		if colo == "" {
 			colo = "N/A"
 		}
+		country, region, _ := ColoParts(v.Colo)
 		records = append(records, jsonRecord{
 			IP:                v.IP.String(),
 			Sended:            v.Sended,
@@ -131,6 +136,8 @@ func exportJSON(data []CloudflareIPData, path string) {
 			DownloadSpeedMBps: round2(v.DownloadSpeed / 1024 / 1024),
 			Colo:              colo,
 			ColoName:          ColoName(v.Colo),
+			Country:           country,
+			Region:            region,
 		})
 	}
 	content, err := json.MarshalIndent(records, "", "  ")
@@ -177,25 +184,27 @@ func exportAPI(data []CloudflareIPData, path string) {
 	}
 }
 
-// LimitData 按总条数和每地区条数限制最终结果（保留传入顺序）。
-func LimitData(data []CloudflareIPData, maxTotal, maxPerColo int) []CloudflareIPData {
-	if maxTotal <= 0 && maxPerColo <= 0 {
+// LimitData 按总条数、每个国家条数和每个地区条数限制最终结果（保留传入顺序）。
+func LimitData(data []CloudflareIPData, maxTotal, maxPerCountry, maxPerRegion int) []CloudflareIPData {
+	if maxTotal <= 0 && maxPerCountry <= 0 && maxPerRegion <= 0 {
 		return data
 	}
-	perColo := make(map[string]int)
+	countryCount := make(map[string]int)
+	regionCount := make(map[string]int)
 	result := make([]CloudflareIPData, 0, len(data))
 	for _, v := range data {
 		if maxTotal > 0 && len(result) >= maxTotal {
 			break
 		}
-		colo := v.Colo
-		if colo == "" {
-			colo = "N/A"
-		}
-		if maxPerColo > 0 && perColo[colo] >= maxPerColo {
+		country, _, alias := ColoParts(v.Colo)
+		if maxPerCountry > 0 && countryCount[country] >= maxPerCountry {
 			continue
 		}
-		perColo[colo]++
+		if maxPerRegion > 0 && regionCount[alias] >= maxPerRegion {
+			continue
+		}
+		countryCount[country]++
+		regionCount[alias]++
 		result = append(result, v)
 	}
 	return result
