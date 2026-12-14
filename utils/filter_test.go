@@ -129,3 +129,26 @@ func TestFilterDataCountryAndRegion(t *testing.T) {
 		t.Fatalf("未设置过滤条件时应原样返回")
 	}
 }
+
+func TestColoChoices(t *testing.T) {
+	countries, regions := ColoChoices()
+	has := func(list []string, target string) bool {
+		for _, v := range list {
+			if v == target {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(countries, "美国") || !has(countries, "中国") {
+		t.Fatalf("国家列表缺少预期值: %v", countries)
+	}
+	if !has(regions, "香港") || !has(regions, "洛杉矶") {
+		t.Fatalf("地区列表缺少预期值: %v", regions)
+	}
+	for i := 1; i < len(countries); i++ {
+		if countries[i] < countries[i-1] {
+			t.Fatalf("国家列表未排序")
+		}
+	}
+}

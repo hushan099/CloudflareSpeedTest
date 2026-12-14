@@ -1,6 +1,9 @@
 package utils
 
-import "strings"
+import (
+	"sort"
+	"strings"
+)
 
 // coloNames 将 CDN 返回的地区码（IATA 三字码或二字国家/区域码）映射为中文“国家-城市”别名。
 // 未收录的地区码由 ColoName 原样返回。
@@ -285,4 +288,28 @@ func ColoCountry(colo string) string {
 func ColoRegion(colo string) string {
 	_, region, _ := ColoParts(colo)
 	return region
+}
+
+// ColoChoices 返回映射表中出现过的国家名和地区（城市）名，去重并排序，供面板等前端选择使用。
+func ColoChoices() (countries, regions []string) {
+	countrySet := make(map[string]bool)
+	regionSet := make(map[string]bool)
+	for code := range coloNames {
+		country, region, _ := ColoParts(code)
+		if country != "" && country != "未知" {
+			countrySet[country] = true
+		}
+		if region != "" {
+			regionSet[region] = true
+		}
+	}
+	for name := range countrySet {
+		countries = append(countries, name)
+	}
+	for name := range regionSet {
+		regions = append(regions, name)
+	}
+	sort.Strings(countries)
+	sort.Strings(regions)
+	return
 }

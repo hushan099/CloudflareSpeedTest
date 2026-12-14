@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CFST 控制面板</title>
+  <link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<div class="app-shell">
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">⚡</div>
+      <div>
+        <h1>CloudflareSpeedTest <span>控制面板</span></h1>
+        <p class="sub">本地测速 · 国家/地区筛选 · addressesapi 一键生成</p>
+      </div>
+    </div>
+    <div class="top-right">
+      <span id="version" class="muted small"></span>
+      <span id="statusBadge" class="badge idle">空闲</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="card config-card">
+      <div class="card-header">
+        <h2>测速设置</h2>
+        <button id="saveBtn" class="btn ghost small" type="button">保存设置</button>
+      </div>
+
+      <div class="form-grid">
+        <label>测速模式
+          <select id="mode">
+            <option value="httping">HTTPing（推荐，可获取地区码）</option>
+            <option value="tcping">TCPing</option>
+          </select>
+        </label>
+        <label>测速端口
+          <div class="inline-control">
+            <input id="port" type="number" min="1" max="65535" value="443">
+            <label class="checkbox-inline"><input id="randomPort" type="checkbox"> 随机端口</label>
+          </div>
+        </label>
+        <label>延迟测速线程
+          <input id="threads" type="number" min="1" max="1000" value="200">
+        </label>
+        <label>延迟测速次数
+          <input id="pingTimes" type="number" min="1" max="100" value="4">
+        </label>
+        <label>下载测速数量
+          <input id="downloadCount" type="number" min="1" max="10000" value="10">
+        </label>
+        <label>下载测速时间（秒）
+          <input id="downloadTime" type="number" min="1" max="3600" value="10">
+        </label>
+        <label class="full">测速地址
+          <input id="url" type="text" value="https://cf.xiu2.xyz/url" spellcheck="false">
+        </label>
+        <label class="checkbox-inline full">
+          <input id="disableDownload" type="checkbox"> 禁用下载测速（-dd）
+        </label>
+      </div>
+
+      <div class="divider"></div>
+      <div class="section-title">国家与地区过滤</div>
+      <p class="hint">同一维度多选为“或”，国家与地区组合为“且”；不选表示全部。</p>
+
+      <div class="chip-section">
+        <div class="chip-head">
+          <span>国家</span>
+          <button type="button" class="btn ghost tiny clear-chips" data-target="country">清空</button>
+        </div>
+        <input id="countrySearch" type="text" class="chip-search" placeholder="搜索国家..." autocomplete="off">
+        <div id="countryChips" class="chips"></div>
+      </div>
+
+      <div class="chip-section">
+        <div class="chip-head">
+          <span>地区/城市</span>
+          <button type="button" class="btn ghost tiny clear-chips" data-target="region">清空</button>
+        </div>
+        <input id="regionSearch" type="text" class="chip-search" placeholder="搜索地区..." autocomplete="off">
+        <div id="regionChips" class="chips"></div>
+      </div>
+
+      <div class="divider"></div>
+      <div class="section-title">数量限制</div>
+      <div class="form-grid three">
+        <label>总数量上限（-max）
+          <input id="maxTotal" type="number" min="0" value="0">
+        </label>
+        <label>每国家上限（-cmax）
+          <input id="maxCountry" type="number" min="0" value="0">
+        </label>
+        <label>每地区上限（-rmax）
+          <input id="maxRegion" type="number" min="0" value="0">
+        </label>
+      </div>
+
+      <details class="advanced">
+        <summary>高级参数</summary>
+        <label>额外 cfst 参数
+          <input id="extraArgs" type="text" placeholder="例如 -n 100 -t 2 -dn 5 -dt 5">
+        </label>
+        <p class="hint">不要包含 -o / -oapi / -p / -tp / -fmt，这些由面板固定管理。</p>
+      </details>
+
+      <div class="actions">
+        <button id="runBtn" class="btn primary" type="button">开始测速</button>
+        <button id="stopBtn" class="btn danger" type="button" disabled>停止</button>
+      </div>
+    </section>
+
+    <section class="card log-card">
+      <div class="card-header">
+        <h2>运行日志</h2>
+        <span id="runInfo" class="muted small"></span>
+      </div>
+      <div class="progress-wrap">
+        <div class="progress-bar"><div id="progressFill"></div></div>
+        <div class="progress-row">
+          <span id="progressText">等待开始</span>
+          <span id="progressPercent"></span>
+        </div>
+      </div>
+      <pre id="logBox" class="log-box"></pre>
+    </section>
+
+    <section class="card result-card">
+      <div class="card-header">
+        <h2>测速结果</h2>
+        <button id="refreshResultsBtn" class="btn ghost small" type="button">刷新结果</button>
+      </div>
+      <div id="statsRow" class="stats-row"></div>
+      <div class="table-wrap">
+        <table id="resultTable">
+          <thead>
+            <tr>
+              <th>#</th><th>IP</th><th>已发送</th><th>已接收</th><th>丢包率</th>
+              <th>平均延迟</th><th>下载速度</th><th>地区码</th><th>国家</th><th>地区</th><th>别名</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="pager">
+        <button id="prevPage" class="btn ghost small" type="button">上一页</button>
+        <span id="pageInfo" class="muted small"></span>
+        <button id="nextPage" class="btn ghost small" type="button">下一页</button>
+      </div>
+    </section>
+
+    <section class="card output-card">
+      <div class="card-header">
+        <h2>产物</h2>
+        <span id="workDir" class="muted small"></span>
+      </div>
+      <div class="btn-row">
+        <a id="downloadCsv" class="btn ghost small" href="/api/file?name=result.csv&download=1">下载 result.csv</a>
+        <a id="downloadApi" class="btn ghost small" href="/api/file?name=addressesapi.txt&download=1">下载 addressesapi.txt</a>
+        <button id="copyApiBtn" class="btn ghost small" type="button">复制 addressesapi</button>
+        <button id="openFolderBtn" class="btn ghost small" type="button">打开目录</button>
+      </div>
+      <div class="preview-wrap">
+        <div class="preview-head">
+          <span>addressesapi.txt 预览</span>
+          <span id="apiCount" class="muted small"></span>
+        </div>
+        <pre id="apiPreview" class="preview-box">暂无结果</pre>
+      </div>
+    </section>
+
+    <section class="card schedule-card">
+      <div class="card-header"><h2>定时任务与 Git 上传</h2></div>
+      <div class="form-grid">
+        <label class="checkbox-inline">
+          <input id="scheduleEnabled" type="checkbox"> 启用定时测速
+        </label>
+        <label>间隔（分钟）
+          <input id="scheduleInterval" type="number" min="1" value="60">
+        </label>
+      </div>
+      <p class="hint">定时任务仅在面板运行期间生效；<span id="nextRunText">未启用</span></p>
+
+      <div class="divider"></div>
+      <div class="section-title">Git 自动上传</div>
+      <div class="form-grid">
+        <label class="checkbox-inline full">
+          <input id="gitAutoPush" type="checkbox"> 测速成功后自动上传
+        </label>
+        <label class="full">Git 仓库目录
+          <input id="gitRepo" type="text" placeholder="例如 C:\Users\...\WorkerVless2sub" spellcheck="false">
+        </label>
+        <label>仓库内目标文件
+          <input id="gitFile" type="text" placeholder="addressesapi.txt">
+        </label>
+        <label>提交信息
+          <input id="gitMessage" type="text" placeholder="update addressesapi">
+        </label>
+      </div>
+      <div class="actions">
+        <button id="gitPushBtn" class="btn" type="button">立即上传到 Git</button>
+        <span id="gitStatus" class="muted small"></span>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="toast" class="toast"></div>
+<script src="/assets/app.js"></script>
+</body>
+</html>
